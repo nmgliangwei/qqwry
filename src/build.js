@@ -1,9 +1,12 @@
 import fs from 'fs'
-import { execa } from 'execa'
+import { execFile as execFileCb } from 'node:child_process'
+import { promisify } from 'node:util'
 import libqqwry from 'lib-qqwry'
 import Decoder from '@ipdb/czdb'
 import OpenCC from 'opencc-js'
 import QQWryPacker from './packer.js'
+
+const execFile = promisify(execFileCb)
 
 const DOWNLOAD_TOKEN = process.env.DOWNLOAD_TOKEN
 const CZDB_TOKEN = process.env.CZDB_TOKEN
@@ -57,9 +60,9 @@ const checkRemoteVersion = async () => {
 const download = async () => {
   const url = `https://www.cz88.net/api/communityIpAuthorization/communityIpDbFile?fn=czdb&key=${DOWNLOAD_TOKEN}`
   await fs.promises.mkdir('./temp', { recursive: true })
-  await execa('wget', ['-O', './temp/download.zip', url])
+  await execFile('wget', ['-O', './temp/download.zip', url])
   // 解压
-  await execa('unzip', ['./temp/download.zip', '-d', './temp'])
+  await execFile('unzip', ['./temp/download.zip', '-d', './temp'])
 }
 
 const extract = async () => {
@@ -155,18 +158,18 @@ const release = async () => {
       currentInfo
     })
 
-//     await execa('gh', ['release', 'create', currentVersion, '-t', currentVersion, '-n', `#### czip db file info
+//     await execFile('gh', ['release', 'create', currentVersion, '-t', currentVersion, '-n', `#### czip db file info
 // | Name               | Value                      |
 // | :----------------: | :------------------------: |
 // | Dat File Fast Download:     | https://raw.gitmirror.com/nmgliangwei/qqwry/main/qqwry.dat |
 // <p align="right"><code>Version: ${currentVersion} </code></p>`, './qqwry.dat'])
-//     await execa('git', ['config', 'user.name', GIT_USERNAME])
-//     await execa('git', ['config', 'user.email', GIT_EMAIL])
-//     await execa('git', ['add', './version.json'])
-//     await execa('git', ['add', './version'])
-//     await execa('git', ['add', './qqwry.dat'])
-//     await execa('git', ['commit', '-m', `update db file in ${currentVersion}`])
-//     await execa('git', ['push'])
+//     await execFile('git', ['config', 'user.name', GIT_USERNAME])
+//     await execFile('git', ['config', 'user.email', GIT_EMAIL])
+//     await execFile('git', ['add', './version.json'])
+//     await execFile('git', ['add', './version'])
+//     await execFile('git', ['add', './qqwry.dat'])
+//     await execFile('git', ['commit', '-m', `update db file in ${currentVersion}`])
+//     await execFile('git', ['push'])
   }
 
 }
