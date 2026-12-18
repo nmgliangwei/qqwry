@@ -20,10 +20,12 @@ The build requires two environment variables: `DOWNLOAD_TOKEN` and `CZDB_TOKEN` 
 The pipeline runs in `src/build.js` through three stages:
 
 1. **Download** — Fetches the encrypted CZDB file from cz88.net API and unzips it
-2. **Extract** — Uses `@ipdb/czdb` decoder to dump all IPv4 records, then feeds them into `QQWryPacker` (one for simplified Chinese, one for traditional Chinese via `opencc-js`). Outputs `qqwry.dat` and `qqwry_zh-hant.dat` to `./dist/`
+2. **Extract** — Uses `@ipdb/czdb` decoder to dump all IPv4 records, then packs them through `packRecords` in `src/pack.js` (once for simplified Chinese, once for traditional Chinese via `opencc-js`). Outputs `qqwry.dat` and `qqwry_zh-hant.dat` to `./dist/`
 3. **Release** — Reads `version.json`, compares against the embedded version in the dat file, and updates `version.json` and `version` if a new version is detected. The git push and GitHub release creation are currently commented out in build.js; the actual publishing happens in the GitHub Actions workflow.
 
 `src/packer.js` (`QQWryPacker` class) handles the binary encoding: it builds the record area (endIP + country/area strings in GBK encoding via `iconv-lite`) and the index area, with string deduplication through `stringCache`. The output format is the classic qqwry binary format (8-byte header → record area → index area).
+
+The record area cannot exceed 16MB, because offsets in the index and in redirects are only 3 bytes. The CZDB data outgrew this limit on 2026-12-18, so `packRecords` merges the smallest adjacent ranges that share the same location until the file fits. This is lossy: the merged range keeps the most common area among its members, and the build logs how many IPs are affected. `scripts/verify-repack.mjs` and `scripts/verify-compact.mjs` check the packer and the merging against an existing dat file.
 
 `qqwry.py` is an older standalone Python script for scraping the download URL from WeChat articles — it is not part of the current Node.js pipeline.
 

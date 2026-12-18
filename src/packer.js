@@ -1,13 +1,25 @@
 import iconv from 'iconv-lite'
 
+// 索引项和重定向里的偏移都只有 3 字节，记录区内的任何位置最大只能到 0xFFFFFF
+const RECORD_AREA_LIMIT = 0xFFFFFF
+
 class QQWryPacker {
-  constructor(textConverter = null) {
+  static RECORD_AREA_LIMIT = RECORD_AREA_LIMIT
+
+  // dryRun: 只累计记录区大小、不生成数据，用于正式打包前预判是否会超出格式上限
+  constructor(textConverter = null, { dryRun = false } = {}) {
     this.indexList = []      // IP索引区
     this.recordList = []     // 记录区
     this.ipTree = new Map()  // IP树
     this.stringCache = new Map() // 字符串缓存
     this.maxRecordOffset = 8
     this.textConverter = textConverter
+    this.dryRun = dryRun
+  }
+
+  // 目前累计的记录区大小（不含 8 字节文件头）
+  get recordAreaSize() {
+    return this.maxRecordOffset - 8
   }
 
   _convertText(text) {
@@ -20,7 +32,9 @@ class QQWryPacker {
     const endIPInt = this._ipToInt(endIP)
     const geoOffset = this.maxRecordOffset
     this._createRecord(endIPInt, country, area || 'CZ88.NET')
-    this.ipTree.set(startIPInt, { endIPInt, geoOffset })
+    if (!this.dryRun) {
+      this.ipTree.set(startIPInt, { endIPInt, geoOffset })
+    }
   }
 
   // 生成最终的二进制文件
@@ -38,7 +52,7 @@ class QQWryPacker {
       const { geoOffset } = this.ipTree.get(startIP)
       const indexRecord = Buffer.alloc(7)
       indexRecord.writeUInt32LE(startIP, 0)
-      if (geoOffset > 0xFFFFFF) {
+      if (geoOffset > QQWryPacker.RECORD_AREA_LIMIT) {
         throw new Error(
           `Offset overflow: record area is ${8 + recordBuffer.length} bytes ` +
           `(${sortedIPs.length} IP entries), beyond the qqwry format's 3-byte ` +
@@ -101,22 +115,30 @@ class QQWryPacker {
     ])
   }
 
+  // 追加一段记录数据并推进写偏移；dryRun 模式下只累计大小，不生成数据
+  _emit(size, make) {
+    if (!this.dryRun) {
+      this.recordList.push(make())
+    }
+    this.maxRecordOffset += size
+  }
+
   _createRecord(endIPInt, country, area) {
     country = this._convertText(country)
     area = this._convertText(area)
     const comboKey = `${country}\t${area}`
 
     // 写入 endIP
-    const recordBuf = Buffer.alloc(4)
-    recordBuf.writeUInt32LE(endIPInt, 0)
-    this.recordList.push(recordBuf)
-    this.maxRecordOffset += 4
+    this._emit(4, () => {
+      const recordBuf = Buffer.alloc(4)
+      recordBuf.writeUInt32LE(endIPInt, 0)
+      return recordBuf
+    })
 
     // 整条组合已缓存：4字节重定向指向首见记录的country字段
     const comboOffset = this.stringCache.get(comboKey)
     if (comboOffset !== undefined) {
-      this.recordList.push(this._redirectWhole(comboOffset))
-      this.maxRecordOffset += 4
+      this._emit(4, () => this._redirectWhole(comboOffset))
       return
     }
 
@@ -134,9 +156,8 @@ class QQWryPacker {
       : this._stringField(area)
     const areaFieldOffset = countryFieldOffset + countryBuf.length
 
-    this.recordList.push(countryBuf)
-    this.recordList.push(areaBuf)
-    this.maxRecordOffset += countryBuf.length + areaBuf.length
+    this._emit(countryBuf.length, () => countryBuf)
+    this._emit(areaBuf.length, () => areaBuf)
 
     // 登记缓存：字符串位置(供0x02重定向)与组合位置(供0x01重定向)
     if (countryOffset === undefined) {

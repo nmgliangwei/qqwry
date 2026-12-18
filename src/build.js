@@ -5,6 +5,7 @@ import libqqwry from 'lib-qqwry'
 import Decoder from '@ipdb/czdb'
 import OpenCC from 'opencc-js'
 import QQWryPacker from './packer.js'
+import { packRecords } from './pack.js'
 
 const execFile = promisify(execFileCb)
 
@@ -81,19 +82,21 @@ const extract = async () => {
 
   await fs.promises.mkdir('./dist', { recursive: true })
 
-  // 生成简体版
-  const packerCN = new QQWryPacker()
-  for (const { startIp, endIp, geo, isp } of records) {
-    packerCN.insert(startIp, endIp, geo, isp)
+  // 生成简体版和繁体版
+  for (const [file, textConverter] of [['./dist/qqwry.dat', null], ['./dist/qqwry_zh-hant.dat', s2t]]) {
+    const { buffer, compaction } = packRecords(records, textConverter)
+    if (compaction) {
+      const { merges, changedIPs, coveredIPs, sizeBefore, sizeAfter } = compaction
+      console.warn(
+        `Record area ${sizeBefore} bytes exceeds the qqwry format limit ` +
+        `${QQWryPacker.RECORD_AREA_LIMIT}, merged ${merges} smallest adjacent ranges ` +
+        'with identical location; ' +
+        `the area of ${changedIPs} IPs (${(changedIPs / coveredIPs * 100).toFixed(4)}% of the database) ` +
+        `now follows the merged range, record area is ${sizeAfter} bytes`
+      )
+    }
+    fs.writeFileSync(file, buffer)
   }
-  fs.writeFileSync('./dist/qqwry.dat', packerCN.build())
-
-  // 生成繁体版
-  const packerTW = new QQWryPacker(text => s2t(text))
-  for (const { startIp, endIp, geo, isp } of records) {
-    packerTW.insert(startIp, endIp, geo, isp)
-  }
-  fs.writeFileSync('./dist/qqwry_zh-hant.dat', packerTW.build())
 }
 
 const parseQQwryInfo = async () => {
